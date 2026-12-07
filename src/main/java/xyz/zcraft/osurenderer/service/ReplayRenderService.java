@@ -199,7 +199,7 @@ public final class ReplayRenderService implements Closeable {
             skin = new JsonObject();
             root.add("Skin", skin);
         }
-        skin.addProperty("CurrentSkin", skinName);
+        skin.addProperty("CurrentSkin", skinName == null ? "default" : skinName);
 
         JsonObject skinCursor;
         if (skin.has("Skin") && skin.get("Skin").isJsonObject()) {
@@ -541,7 +541,8 @@ public final class ReplayRenderService implements Closeable {
                 request.workspace().resolve("songs"),
                 skinsPath,
                 request.skin(),
-                request.mode() != RenderRequest.Mode.SHOWCASE && !"default".equals(request.skin())
+                request.mode() != RenderRequest.Mode.SHOWCASE
+                        && !("default".equals(request.skin()) || request.skin() == null)
         );
 
         JsonObject configObj = JsonParser.parseString(givenConfig).getAsJsonObject();
