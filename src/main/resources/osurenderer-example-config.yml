@@ -15,6 +15,7 @@ renderer:
   workPath: "data"
   # Persistent beatmapset (.osz) and replay (.osr) cache shared by render jobs.
   cachePath: "data/cache"
+  skinsPath: "data/skins"
   # Maximum number of waiting jobs; running jobs are not counted.
   renderQueueSize: 5
   renderThreads: 1

@@ -1,11 +1,11 @@
 package xyz.zcraft.osurenderer.network;
 
-import xyz.zcraft.osu.model.ModSettings;
-
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import io.javalin.http.Context;
 import io.javalin.http.UploadedFile;
+import org.jetbrains.annotations.NotNull;
+import xyz.zcraft.osu.model.ModSettings;
 import xyz.zcraft.osurenderer.model.*;
 import xyz.zcraft.osurenderer.service.MissingCacheAssetException;
 import xyz.zcraft.osurenderer.service.ReplayRenderService;
@@ -129,6 +129,7 @@ public final class RenderController {
         RenderRequest.Mode mode = parseMode(context.formParam("mode"));
         UploadedFile configUpload = requireUpload(context, "config");
         String beatmapId = context.formParam("beatmapId");
+        String skin = context.formParam("skin");
         String mods = parseMods(context.formParam("mods"));
         QqUploadRequest qqUpload = parseQqUpload(context.formParam("qqUpload"));
         if (mode != RenderRequest.Mode.SINGLE && (beatmapId == null || beatmapId.isBlank())) {
@@ -204,6 +205,7 @@ public final class RenderController {
             RenderRequest request = new RenderRequest(
                     jobId,
                     mode,
+                    skin,
                     beatmapId,
                     List.copyOf(replays),
                     config,
@@ -243,6 +245,7 @@ public final class RenderController {
             RenderRequest request = new RenderRequest(
                     jobId,
                     mode,
+                    null,
                     beatmapId,
                     List.copyOf(replays),
                     config,
@@ -352,5 +355,10 @@ public final class RenderController {
     public void delete(Context context) throws IOException {
         service.deleteJob(context.pathParam("jobId"));
         context.status(204);
+    }
+
+    public void listSkins(@NotNull Context context) {
+        final var skins = service.getSkinNames();
+        context.contentType("application/json").result(GSON.toJson(Map.of("skins", skins)));
     }
 }

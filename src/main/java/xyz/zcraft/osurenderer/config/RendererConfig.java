@@ -6,6 +6,7 @@ public record RendererConfig(
         DanserRuntimeConfig danserRuntime,
         String workPath,
         String cachePath,
+        String skinsPath,
         int renderQueueSize,
         int renderThreads,
         int uploadThreads,
@@ -17,6 +18,7 @@ public record RendererConfig(
         apiKey = apiKey == null ? "" : apiKey;
         danserPath = danserPath == null ? "danser/danser-cli" : danserPath;
         workPath = workPath == null || workPath.isBlank() ? "data" : workPath;
+        skinsPath = skinsPath == null || skinsPath.isBlank() ? "data/skins" : skinsPath;
         cachePath = cachePath == null || cachePath.isBlank()
                 ? java.nio.file.Path.of(workPath).resolve("cache").toString()
                 : cachePath;

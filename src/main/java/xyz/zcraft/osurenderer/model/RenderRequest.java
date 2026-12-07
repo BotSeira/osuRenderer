@@ -6,6 +6,7 @@ import java.util.List;
 public record RenderRequest(
         String id,
         Mode mode,
+        String skin,
         String beatmapId,
         List<Path> replays,
         Path config,

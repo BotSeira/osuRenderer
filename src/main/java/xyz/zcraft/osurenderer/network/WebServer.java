@@ -48,6 +48,7 @@ public final class WebServer implements Closeable {
                     .post("/cache/status", controller::cacheStatus)
                     .post("/cache/control", controller::cacheControl)
                     .post("/cache/fetch", controller::cacheFetch)
+                    .get("/skins", controller::listSkins)
                     .get("/renders/status", controller::overview)
                     .post("/renders", controller::create)
                     .get("/renders/{jobId}/status", controller::status)

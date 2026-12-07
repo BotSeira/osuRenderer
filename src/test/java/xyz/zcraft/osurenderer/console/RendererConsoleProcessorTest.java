@@ -63,7 +63,7 @@ class RendererConsoleProcessorTest {
     private Fixture fixture() {
         AppConfig config = new AppConfig(
                 new RendererConfig("renderer-api-secret", "danser", new DanserRuntimeConfig(Map.of("SECRET", "value"), "", ""),
-                        "data", "data/cache", 5, 2, 1, 15, 10, null),
+                        "data", "data/cache", "data/skins", 5, 2, 1, 15, 10, null),
                 new WebserverConfig(8722, 512)
         );
         FakeAccess access = new FakeAccess();

@@ -1,11 +1,10 @@
 package xyz.zcraft.osurenderer.service;
 
-import xyz.zcraft.osu.model.ModSettings;
-
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import xyz.zcraft.osu.model.ModSettings;
 import xyz.zcraft.osurenderer.config.RendererConfig;
 import xyz.zcraft.osurenderer.model.*;
 
@@ -47,6 +46,7 @@ public final class ReplayRenderService implements Closeable {
     private final Map<String, FutureTask<Void>> renderTasks = new ConcurrentHashMap<>();
     private final Map<String, FutureTask<Void>> uploadTasks = new ConcurrentHashMap<>();
     private final Map<String, Process> jobProcesses = new ConcurrentHashMap<>();
+    private final Path skinsPath;
 
     public ReplayRenderService(RendererConfig config) throws IOException {
         this(config, new QqVideoUploader());
@@ -57,6 +57,7 @@ public final class ReplayRenderService implements Closeable {
         this.qqVideoUploader = qqVideoUploader;
         this.danserPath = Path.of(config.danserPath()).toAbsolutePath().normalize();
         this.jobsPath = Path.of(config.workPath()).toAbsolutePath().normalize().resolve("jobs");
+        this.skinsPath = Path.of(config.skinsPath());
         Path cachePath = Path.of(config.cachePath()).toAbsolutePath().normalize();
         if (cachePath.startsWith(jobsPath)) {
             throw new IOException("renderer.cachePath must not be inside the temporary jobs directory");
@@ -84,19 +85,6 @@ public final class ReplayRenderService implements Closeable {
         cleanupExecutor.scheduleAtFixedRate(this::cleanupExpiredJobs, 1, 1, TimeUnit.MINUTES);
     }
 
-    static String applySongsPath(String configJson, Path songsPath) {
-        JsonObject root = JsonParser.parseString(configJson).getAsJsonObject();
-        JsonObject general;
-        if (root.has("General") && root.get("General").isJsonObject()) {
-            general = root.getAsJsonObject("General");
-        } else {
-            general = new JsonObject();
-            root.add("General", general);
-        }
-        general.addProperty("OsuSongsDir", songsPath.toAbsolutePath().toString().replace('\\', '/'));
-        return root.toString();
-    }
-
     public static void deleteTree(Path root) {
         if (root == null || !Files.exists(root)) {
             return;
@@ -111,6 +99,128 @@ public final class ReplayRenderService implements Closeable {
             });
         } catch (IOException e) {
             LOG.warn("Failed to enumerate {} for deletion", root, e);
+        }
+    }
+
+    private static void cancelTask(FutureTask<Void> task, ThreadPoolExecutor executor) {
+        if (task != null) {
+            executor.remove(task);
+            task.cancel(true);
+        }
+    }
+
+    static List<String> modeArguments(RenderRequest request) {
+        List<String> arguments = new ArrayList<>();
+        if (request.mode() == RenderRequest.Mode.SINGLE) {
+            if (!Double.isNaN(request.start())) {
+                arguments.add("-start=" + request.start());
+            }
+            if (!Double.isNaN(request.end())) {
+                arguments.add("-end=" + request.end());
+            }
+            arguments.add("-replay=" + request.replays().getFirst().toAbsolutePath());
+        } else if (request.mode() == RenderRequest.Mode.SHOWCASE) {
+            arguments.add("-knockout2=" + replayList(request.replays()));
+            arguments.add("-id=" + request.beatmapId());
+        } else {
+            if (!Double.isNaN(request.start())) {
+                arguments.add("-start=" + request.start());
+            }
+            if (!Double.isNaN(request.end())) {
+                arguments.add("-end=" + request.end());
+            }
+            arguments.add("-id=" + request.beatmapId());
+            var mods = ModSettings.parse(request.mods());
+            if (mods.stream().anyMatch(mod -> mod.getSettings() != null && !mod.getSettings().isEmpty())) {
+                var json = new com.google.gson.Gson().toJsonTree(mods).getAsJsonArray();
+                JsonObject autoplay = new JsonObject();
+                autoplay.addProperty("acronym", "AT");
+                if (mods.stream().noneMatch(mod -> "AT".equals(mod.getAcronym()))) json.add(autoplay);
+                arguments.add("-mods2=" + json);
+            } else {
+                arguments.add("-mods=AT" + ModSettings.format(mods));
+            }
+        }
+        return arguments;
+    }
+
+    private static String replayList(List<Path> replayPaths) {
+        String value = replayPaths.stream()
+                .map(path -> "\"" + path.toAbsolutePath().toString().replace("\\", "/") + "\"")
+                .reduce((left, right) -> left + "," + right)
+                .map(joined -> "[" + joined + "]")
+                .orElseThrow();
+        if (System.getProperty("os.name").toLowerCase().contains("win")) {
+            return value.replace("\"", "\\\"");
+        }
+        return value;
+    }
+
+    static String danserFailureMessage(int exitCode, List<String> outputTail) {
+        if (outputTail != null) {
+            for (int i = outputTail.size() - 1; i >= 0; i--) {
+                String line = ANSI_ESCAPE_PATTERN.matcher(outputTail.get(i)).replaceAll("").trim();
+                if (!line.isEmpty() && DANSER_ERROR_PATTERN.matcher(line).find()) {
+                    return line;
+                }
+            }
+        }
+        return "Danser exited with code " + exitCode + " without a video";
+    }
+
+    private static void terminateProcess(Process process) {
+        process.descendants().forEach(child -> {
+            if (child.isAlive()) child.destroyForcibly();
+        });
+        if (process.isAlive()) process.destroyForcibly();
+    }
+
+    private static boolean isTerminal(JobStatus status) {
+        return status == JobStatus.CANCELED || status == JobStatus.TIMEOUT
+                || status == JobStatus.FAILED || status == JobStatus.DONE;
+    }
+
+    private String applyPaths(String configJson, Path songsPath, Path skinsPath, String skinName, boolean useSkinCursor) {
+        JsonObject root = JsonParser.parseString(configJson).getAsJsonObject();
+        JsonObject general;
+        if (root.has("General") && root.get("General").isJsonObject()) {
+            general = root.getAsJsonObject("General");
+        } else {
+            general = new JsonObject();
+            root.add("General", general);
+        }
+        general.addProperty("OsuSongsDir", songsPath.toAbsolutePath().toString().replace('\\', '/'));
+        general.addProperty("OsuSkinsDir", skinsPath.toAbsolutePath().toString().replace('\\', '/'));
+
+        JsonObject skin;
+        if (root.has("Skin") && root.get("Skin").isJsonObject()) {
+            skin = root.getAsJsonObject("Skin");
+        } else {
+            skin = new JsonObject();
+            root.add("Skin", skin);
+        }
+        skin.addProperty("CurrentSkin", skinName);
+
+        JsonObject skinCursor;
+        if (skin.has("Skin") && skin.get("Skin").isJsonObject()) {
+            skinCursor = root.getAsJsonObject("Cursor");
+        } else {
+            skinCursor = new JsonObject();
+            skin.add("Cursor", skinCursor);
+        }
+        skinCursor.addProperty("UseSkinCursor", useSkinCursor);
+
+        return root.toString();
+    }
+
+    public Set<String> getSkinNames() {
+        try (var s = Files.list(skinsPath)) {
+            final List<String> list = s.map(p -> p.getFileName().toString()).toList();
+            Set<String> result = new HashSet<>(list);
+            result.add("default");
+            return result;
+        } catch (IOException e) {
+            return Set.of("default");
         }
     }
 
@@ -412,48 +522,6 @@ public final class ReplayRenderService implements Closeable {
         LOG.info("Finished render job {}", request.id());
     }
 
-    private static void cancelTask(FutureTask<Void> task, ThreadPoolExecutor executor) {
-        if (task != null) {
-            executor.remove(task);
-            task.cancel(true);
-        }
-    }
-
-    static List<String> modeArguments(RenderRequest request) {
-        List<String> arguments = new ArrayList<>();
-        if (request.mode() == RenderRequest.Mode.SINGLE) {
-            if (!Double.isNaN(request.start())) {
-                arguments.add("-start=" + request.start());
-            }
-            if (!Double.isNaN(request.end())) {
-                arguments.add("-end=" + request.end());
-            }
-            arguments.add("-replay=" + request.replays().getFirst().toAbsolutePath());
-        } else if (request.mode() == RenderRequest.Mode.SHOWCASE) {
-            arguments.add("-knockout2=" + replayList(request.replays()));
-            arguments.add("-id=" + request.beatmapId());
-        } else {
-            if (!Double.isNaN(request.start())) {
-                arguments.add("-start=" + request.start());
-            }
-            if (!Double.isNaN(request.end())) {
-                arguments.add("-end=" + request.end());
-            }
-            arguments.add("-id=" + request.beatmapId());
-            var mods = ModSettings.parse(request.mods());
-            if (mods.stream().anyMatch(mod -> mod.getSettings() != null && !mod.getSettings().isEmpty())) {
-                var json = new com.google.gson.Gson().toJsonTree(mods).getAsJsonArray();
-                JsonObject autoplay = new JsonObject();
-                autoplay.addProperty("acronym", "AT");
-                if (mods.stream().noneMatch(mod -> "AT".equals(mod.getAcronym()))) json.add(autoplay);
-                arguments.add("-mods2=" + json);
-            } else {
-                arguments.add("-mods=AT" + ModSettings.format(mods));
-            }
-        }
-        return arguments;
-    }
-
     private Path prepareDanser(List<String> command, RenderRequest request) throws IOException {
         final String e = System.getProperty("os.name").toLowerCase().contains("win")
                 ? config.danserRuntime().commandPrefixWin() : config.danserRuntime().commandPrefix();
@@ -468,7 +536,13 @@ public final class ReplayRenderService implements Closeable {
         command.add("-record");
 
         String suppliedConfig = Files.readString(request.config(), StandardCharsets.UTF_8);
-        String givenConfig = applySongsPath(suppliedConfig, request.workspace().resolve("songs"));
+        String givenConfig = applyPaths(
+                suppliedConfig,
+                request.workspace().resolve("songs"),
+                skinsPath,
+                request.skin(),
+                request.mode() != RenderRequest.Mode.SHOWCASE && !"default".equals(request.skin())
+        );
 
         JsonObject configObj = JsonParser.parseString(givenConfig).getAsJsonObject();
 
@@ -488,18 +562,6 @@ public final class ReplayRenderService implements Closeable {
         Files.writeString(settingsFile, finalConfig, StandardCharsets.UTF_8);
         command.add("-settings=" + profileName);
         return settingsFile;
-    }
-
-    private static String replayList(List<Path> replayPaths) {
-        String value = replayPaths.stream()
-                .map(path -> "\"" + path.toAbsolutePath().toString().replace("\\", "/") + "\"")
-                .reduce((left, right) -> left + "," + right)
-                .map(joined -> "[" + joined + "]")
-                .orElseThrow();
-        if (System.getProperty("os.name").toLowerCase().contains("win")) {
-            return value.replace("\"", "\\\"");
-        }
-        return value;
     }
 
     private Path runDanser(String jobId, String outputName, List<String> command)
@@ -546,18 +608,6 @@ public final class ReplayRenderService implements Closeable {
         }
     }
 
-    static String danserFailureMessage(int exitCode, List<String> outputTail) {
-        if (outputTail != null) {
-            for (int i = outputTail.size() - 1; i >= 0; i--) {
-                String line = ANSI_ESCAPE_PATTERN.matcher(outputTail.get(i)).replaceAll("").trim();
-                if (!line.isEmpty() && DANSER_ERROR_PATTERN.matcher(line).find()) {
-                    return line;
-                }
-            }
-        }
-        return "Danser exited with code " + exitCode + " without a video";
-    }
-
     private List<String> awaitDanserOutput(DanserOutputCapture output, String jobId) throws InterruptedException {
         if (!output.await(DANSER_OUTPUT_DRAIN_SECONDS, TimeUnit.SECONDS)) {
             DANSER_LOG.warn("Timed out waiting for Danser output to close for {}", jobId);
@@ -594,30 +644,6 @@ public final class ReplayRenderService implements Closeable {
         return output;
     }
 
-    private static final class DanserOutputCapture {
-        private final ArrayDeque<String> tail = new ArrayDeque<>(DANSER_OUTPUT_TAIL_LINES);
-        private final CountDownLatch completion = new CountDownLatch(1);
-
-        private synchronized void add(String line) {
-            if (tail.size() == DANSER_OUTPUT_TAIL_LINES) {
-                tail.removeFirst();
-            }
-            tail.addLast(line);
-        }
-
-        private void complete() {
-            completion.countDown();
-        }
-
-        private boolean await(long timeout, TimeUnit unit) throws InterruptedException {
-            return completion.await(timeout, unit);
-        }
-
-        private synchronized List<String> snapshot() {
-            return List.copyOf(tail);
-        }
-    }
-
     private void fail(String jobId, String message, Exception error) {
         update(jobId, new JobProgress(jobId, JobStatus.FAILED, null, null, null, message, null));
         LOG.error("Render job {} failed", jobId, error);
@@ -632,18 +658,6 @@ public final class ReplayRenderService implements Closeable {
     private boolean isCanceled(String jobId) {
         JobProgress progress = jobs.get(jobId);
         return progress != null && progress.status() == JobStatus.CANCELED;
-    }
-
-    private static void terminateProcess(Process process) {
-        process.descendants().forEach(child -> {
-            if (child.isAlive()) child.destroyForcibly();
-        });
-        if (process.isAlive()) process.destroyForcibly();
-    }
-
-    private static boolean isTerminal(JobStatus status) {
-        return status == JobStatus.CANCELED || status == JobStatus.TIMEOUT
-                || status == JobStatus.FAILED || status == JobStatus.DONE;
     }
 
     private void touch(String jobId) {
@@ -689,6 +703,30 @@ public final class ReplayRenderService implements Closeable {
         renderExecutor.shutdownNow();
         uploadExecutor.shutdownNow();
         cleanupExecutor.shutdownNow();
+    }
+
+    private static final class DanserOutputCapture {
+        private final ArrayDeque<String> tail = new ArrayDeque<>(DANSER_OUTPUT_TAIL_LINES);
+        private final CountDownLatch completion = new CountDownLatch(1);
+
+        private synchronized void add(String line) {
+            if (tail.size() == DANSER_OUTPUT_TAIL_LINES) {
+                tail.removeFirst();
+            }
+            tail.addLast(line);
+        }
+
+        private void complete() {
+            completion.countDown();
+        }
+
+        private boolean await(long timeout, TimeUnit unit) throws InterruptedException {
+            return completion.await(timeout, unit);
+        }
+
+        private synchronized List<String> snapshot() {
+            return List.copyOf(tail);
+        }
     }
 
     public record ServiceStatus(
