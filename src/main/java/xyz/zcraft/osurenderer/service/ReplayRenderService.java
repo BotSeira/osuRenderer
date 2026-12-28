@@ -202,8 +202,8 @@ public final class ReplayRenderService implements Closeable {
         skin.addProperty("CurrentSkin", skinName == null ? "default" : skinName);
 
         JsonObject skinCursor;
-        if (skin.has("Skin") && skin.get("Skin").isJsonObject()) {
-            skinCursor = root.getAsJsonObject("Cursor");
+        if (skin.has("Cursor") && skin.get("Cursor").isJsonObject()) {
+            skinCursor = skin.getAsJsonObject("Cursor");
         } else {
             skinCursor = new JsonObject();
             skin.add("Cursor", skinCursor);
@@ -527,7 +527,7 @@ public final class ReplayRenderService implements Closeable {
                 ? config.danserRuntime().commandPrefixWin() : config.danserRuntime().commandPrefix();
 
         if (e != null && !e.isBlank()) {
-            command.addAll(List.of(e.split(" ")));
+            command.addAll(List.of(e.trim().split("\\s+")));
         }
 
         command.add(danserPath.toString());
@@ -579,6 +579,11 @@ public final class ReplayRenderService implements Closeable {
 
         Process process = processBuilder.redirectErrorStream(true).start();
         jobProcesses.put(jobId, process);
+        if (isCanceled(jobId)) {
+            terminateProcess(process);
+            jobProcesses.remove(jobId, process);
+            return null;
+        }
         try {
             DanserOutputCapture output = consumeDanserOutput(process.getInputStream(), jobId);
 
@@ -686,15 +691,15 @@ public final class ReplayRenderService implements Closeable {
         }
     }
 
-    private Path resolveWorkspace(String jobId) throws IOException {
+    private Path resolveWorkspace(String jobId) {
         try {
             UUID.fromString(jobId);
         } catch (IllegalArgumentException e) {
-            throw new IOException("Invalid job id", e);
+            throw new IllegalArgumentException("Invalid job id", e);
         }
         Path workspace = jobsPath.resolve(jobId).normalize();
         if (!workspace.getParent().equals(jobsPath)) {
-            throw new IOException("Invalid job id");
+            throw new IllegalArgumentException("Invalid job id");
         }
         return workspace;
     }

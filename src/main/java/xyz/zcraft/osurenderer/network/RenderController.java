@@ -69,7 +69,11 @@ public final class RenderController {
         if (value == null || value.isBlank()) {
             return Double.NaN;
         }
-        return Double.parseDouble(value);
+        double parsed = Double.parseDouble(value);
+        if (!Double.isFinite(parsed)) {
+            throw new IllegalArgumentException("start/end must be finite numbers");
+        }
+        return parsed;
     }
 
     private static QqUploadRequest parseQqUpload(String json) {
@@ -136,7 +140,7 @@ public final class RenderController {
             throw new IllegalArgumentException("beatmapId is required for showcase and autoplay renders");
         }
         if (context.formParam("beatmapsetId") == null) {
-            createLegacy(context, mode, beatmapId, mods, configUpload, qqUpload);
+            createLegacy(context, mode, skin, beatmapId, mods, configUpload, qqUpload);
             return;
         }
 
@@ -221,7 +225,7 @@ public final class RenderController {
         }
     }
 
-    private void createLegacy(Context context, RenderRequest.Mode mode, String beatmapId, String mods,
+    private void createLegacy(Context context, RenderRequest.Mode mode, String skin, String beatmapId, String mods,
                               UploadedFile configUpload, QqUploadRequest qqUpload) throws IOException {
         UploadedFile beatmapsetUpload = requireUpload(context, "beatmapset");
         List<UploadedFile> replayUploads = context.uploadedFiles("replays");
@@ -245,7 +249,7 @@ public final class RenderController {
             RenderRequest request = new RenderRequest(
                     jobId,
                     mode,
-                    null,
+                    skin,
                     beatmapId,
                     List.copyOf(replays),
                     config,
