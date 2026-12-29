@@ -8,6 +8,7 @@ import org.jetbrains.annotations.NotNull;
 import xyz.zcraft.osu.model.ModSettings;
 import xyz.zcraft.osurenderer.model.*;
 import xyz.zcraft.osurenderer.service.MissingCacheAssetException;
+import xyz.zcraft.osurenderer.service.RenderConfigMapper;
 import xyz.zcraft.osurenderer.service.ReplayRenderService;
 
 import java.io.IOException;
@@ -133,14 +134,14 @@ public final class RenderController {
         RenderRequest.Mode mode = parseMode(context.formParam("mode"));
         UploadedFile configUpload = requireUpload(context, "config");
         String beatmapId = context.formParam("beatmapId");
-        String skin = context.formParam("skin");
+        JsonObject renderConfig = RenderConfigMapper.parse(context.formParam("renderConfig"), context.formParam("skin"));
         String mods = parseMods(context.formParam("mods"));
         QqUploadRequest qqUpload = parseQqUpload(context.formParam("qqUpload"));
         if (mode != RenderRequest.Mode.SINGLE && (beatmapId == null || beatmapId.isBlank())) {
             throw new IllegalArgumentException("beatmapId is required for showcase and autoplay renders");
         }
         if (context.formParam("beatmapsetId") == null) {
-            createLegacy(context, mode, skin, beatmapId, mods, configUpload, qqUpload);
+            createLegacy(context, mode, renderConfig, beatmapId, mods, configUpload, qqUpload);
             return;
         }
 
@@ -209,7 +210,7 @@ public final class RenderController {
             RenderRequest request = new RenderRequest(
                     jobId,
                     mode,
-                    skin,
+                    renderConfig,
                     beatmapId,
                     List.copyOf(replays),
                     config,
@@ -225,7 +226,7 @@ public final class RenderController {
         }
     }
 
-    private void createLegacy(Context context, RenderRequest.Mode mode, String skin, String beatmapId, String mods,
+    private void createLegacy(Context context, RenderRequest.Mode mode, JsonObject renderConfig, String beatmapId, String mods,
                               UploadedFile configUpload, QqUploadRequest qqUpload) throws IOException {
         UploadedFile beatmapsetUpload = requireUpload(context, "beatmapset");
         List<UploadedFile> replayUploads = context.uploadedFiles("replays");
@@ -249,7 +250,7 @@ public final class RenderController {
             RenderRequest request = new RenderRequest(
                     jobId,
                     mode,
-                    skin,
+                    renderConfig,
                     beatmapId,
                     List.copyOf(replays),
                     config,

@@ -71,6 +71,24 @@ API key is configured.
 list. The `beatmapset` file, `replays` files, and parallel `replayUploadIds` list
 contain only cache misses. A request referencing a still-missing cache item is
 rejected with HTTP 409 instead of starting a broken render.
+The optional `renderConfig` multipart text field contains a JSON object, for example
+`{"skin":"default","replayEnableVideo":true,"beatmapPreviewCursor":"axis"}`.
+The `config` file still supplies the base Danser profile. Missing options preserve
+the profile settings. The old `skin` field remains a fallback for `renderConfig.skin`.
+
+| Option                 | Values                                                                                       | Danser field                                |
+|------------------------|----------------------------------------------------------------------------------------------|---------------------------------------------|
+| skin                   | Skin name                                                                                    | Skin.CurrentSkin                            |
+| replayEnableVideo      | Boolean, requires video in the archive                                                       | Playfield.Background.LoadVideos             |
+| replayEnableStoryboard | Boolean                                                                                      | Playfield.Background.LoadStoryboards        |
+| replayBackgroundDim    | Number from 0 to 1                                                                           | Playfield.Background.Dim.Normal             |
+| replayShowKeys         | Boolean                                                                                      | Gameplay.KeyOverlay.Show                    |
+| replayShowHitError     | Boolean                                                                                      | Gameplay.HitErrorMeter.Show                 |
+| replayShowStrain       | Boolean                                                                                      | Gameplay.StrainGraph.Show                   |
+| beatmapPreviewCursor   | default (keep profile), spline, bezier, circular, linear, axis, aggressive, flower, momentum | CursorDance.Movers[0].Mover (autoplay only) |
+
+Unknown keys and invalid values return HTTP 400.
+
 The optional `qqUpload` multipart field is a JSON object with `accessToken`,
 `targetType` (`groups` or `users`), and `targetId`. Completed status responses
 may contain `qqFile`; they never echo `qqUpload`.

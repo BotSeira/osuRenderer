@@ -542,7 +542,7 @@ public final class ReplayRenderService implements Closeable {
                 skinsPath,
                 request.skin(),
                 request.mode() != RenderRequest.Mode.SHOWCASE
-                        && !("default".equals(request.skin()) || request.skin() == null)
+                        && !"default".equals(request.skin())
         );
 
         JsonObject configObj = JsonParser.parseString(givenConfig).getAsJsonObject();
@@ -554,6 +554,7 @@ public final class ReplayRenderService implements Closeable {
             configObj = deepMergeJson(configObj, patch);
         }
 
+        RenderConfigMapper.apply(configObj, request.renderConfig(), request.mode());
         final String finalConfig = configObj.toString();
 
         Path settingsDir = danserPath.getParent().resolve("settings");
